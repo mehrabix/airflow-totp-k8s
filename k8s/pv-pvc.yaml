@@ -11,7 +11,7 @@
 #   /var/lib/airflow/dags      owned by 50000:0 (Airflow, writable for DagSmith)
 #   /var/lib/airflow/logs      owned by 50000:0 (Airflow)
 #   /var/lib/airflow/postgres  owned by 1001:1001 (embedded PostgreSQL)
-#   /var/lib/airflow/redis     owned by 999:999 (embedded Redis)
+#   /var/lib/airflow/redis     owned by 0:0 (embedded Redis)
 #
 # Claim names must match helm/override.yaml:
 #   airflow-dags-pvc, airflow-logs-pvc, airflow-postgres-pvc, airflow-redis-pvc

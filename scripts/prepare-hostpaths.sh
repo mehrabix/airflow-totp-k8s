@@ -13,8 +13,8 @@ AIRFLOW_UID="${AIRFLOW_UID:-50000}"
 AIRFLOW_GID="${AIRFLOW_GID:-0}"
 POSTGRES_UID="${POSTGRES_UID:-1001}"
 POSTGRES_GID="${POSTGRES_GID:-1001}"
-REDIS_UID="${REDIS_UID:-999}"
-REDIS_GID="${REDIS_GID:-999}"
+REDIS_UID="${REDIS_UID:-0}"
+REDIS_GID="${REDIS_GID:-0}"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "error: run as root (or with sudo) to create and chown ${BASE_DIR}." >&2
@@ -29,7 +29,8 @@ install -d -m 0775 -o "$AIRFLOW_UID" -g "$AIRFLOW_GID" \
 install -d -m 0700 -o "$POSTGRES_UID" -g "$POSTGRES_GID" \
   "${BASE_DIR}/postgres"
 
-# Embedded Redis data directory (redis image user 999).
+# Embedded Redis data directory (the chart runs redis-server as UID 0 with
+# dropped capabilities, so root must own the directory to traverse it).
 install -d -m 0750 -o "$REDIS_UID" -g "$REDIS_GID" \
   "${BASE_DIR}/redis"
 

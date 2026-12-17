@@ -84,7 +84,7 @@ The static PVs in `k8s/pv-pvc.yaml` use hostPath directories under `/var/lib/air
 | `/var/lib/airflow/dags` | `airflow-dags-pvc` (5Gi, RWX) | `50000:0` — Airflow DAG bundle; writable by api-server for DagSmith |
 | `/var/lib/airflow/logs` | `airflow-logs-pvc` (10Gi, RWX) | `50000:0` — shared task/scheduler logs |
 | `/var/lib/airflow/postgres` | `airflow-postgres-pvc` (10Gi, RWO) | `1001:1001` — embedded PostgreSQL data |
-| `/var/lib/airflow/redis` | `airflow-redis-pvc` (2Gi, RWO) | `999:999` — embedded Redis data |
+| `/var/lib/airflow/redis` | `airflow-redis-pvc` (2Gi, RWO) | `0:0` — embedded Redis data (chart runs Redis as UID 0) |
 
 On the node that will run the Airflow pods (for kind/k3d/minikube, execute inside the node
 container or create the same directories on the node):

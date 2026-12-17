@@ -41,6 +41,14 @@ apiServer:
     ports:
       - name: api-server
         port: "{{ .Values.ports.apiServer }}"
+  # First startup is slow on small single-node clusters (DB/DagSmith init);
+  # allow up to ~2 minutes before the startup probe restarts the container.
+  startupProbe:
+    initialDelaySeconds: 0
+    timeoutSeconds: 20
+    failureThreshold: 12
+    periodSeconds: 10
+    scheme: HTTP
 
   # TOTP security manager for the FAB auth manager (mounted as
   # /opt/airflow/webserver_config.py, matching [fab] config_file below).
