@@ -1,0 +1,261 @@
+# =============================================================================
+# Airflow (official Helm chart) values override for:
+#   - mandatory Google Authenticator (TOTP) 2FA (totp_auth custom auth manager)
+#   - DagSmith visual DAG editor (airflow-dagsmith)
+#   - static PV/PVC storage (see k8s/pv-pvc.yaml)
+#   - external pre-created Secrets (see examples/secrets.yaml.example and
+#     examples/generate-secrets.sh; no secrets are stored in this file)
+#
+# Chart:   airflow/airflow   https://airflow.apache.org
+# Version: 1.22.0
+# Image:   ghcr.io/mehrabix/airflow-totp:3.4.1-dagsmith
+#          (built from ../app/Dockerfile)
+# =============================================================================
+
+fullnameOverride: airflow
+
+# Explicit setting (default is true); avoids chart-2.0 migration warning.
+enableServiceLinks: true
+
+# Airflow 3.4.1 (matches the custom image built from app/Dockerfile)
+airflowVersion: "3.4.1"
+defaultAirflowTag: "3.4.1"
+images:
+  airflow:
+    repository: ghcr.io/mehrabix/airflow-totp
+    tag: "3.4.1-dagsmith"
+    pullPolicy: IfNotPresent
+
+executor: CeleryExecutor
+# Match the Docker Compose setup: Celery workers + Redis broker + PostgreSQL
+# metadata/result DB, standalone dag-processor, triggerer and api-server.
+dagProcessor:
+  enabled: true
+  replicas: 1
+
+apiServer:
+  enabled: true
+  replicas: 1
+  service:
+    type: ClusterIP
+    ports:
+      - name: api-server
+        port: "{{ .Values.ports.apiServer }}"
+
+  # TOTP security manager for the FAB auth manager (mounted as
+  # /opt/airflow/webserver_config.py, matching [fab] config_file below).
+  apiServerConfig: |
+    """Airflow webserver configuration.
+
+    Loads the custom FAB security manager that enforces Google Authenticator
+    (TOTP) verification on web login and the legacy FAB security API.
+    """
+
+    from totp_auth.security_manager import TotpSecurityManager
+
+    SECURITY_MANAGER_CLASS = TotpSecurityManager
+
+  # DagSmith deploys validated .py files into the DAG bundle directory. The
+  # official chart does not mount the DAGs PVC into the api-server by default,
+  # so mount it here (writable) for DagSmith's file/draft/deploy APIs.
+  extraVolumes:
+    - name: dags
+      persistentVolumeClaim:
+        claimName: airflow-dags-pvc
+  extraVolumeMounts:
+    - name: dags
+      mountPath: /opt/airflow/dags
+  extraInitContainers:
+    # Ensure the DAGs volume is writable by the Airflow UID (50000) even when
+    # the static hostPath PV was created as root:root.
+    - name: fix-dags-permissions
+      image: busybox:1.36
+      command:
+        - sh
+        - -c
+        - chown -R 50000:0 /opt/airflow/dags && chmod -R g+rwX /opt/airflow/dags
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+          add: ["CHOWN", "FOWNER", "DAC_OVERRIDE"]
+      volumeMounts:
+        - name: dags
+          mountPath: /opt/airflow/dags
+
+scheduler:
+  enabled: true
+  replicas: 1
+
+triggerer:
+  enabled: true
+  replicas: 1
+  # Logs are mounted from the shared airflow-logs-pvc (logs.persistence).
+  persistence:
+    enabled: false
+
+workers:
+  replicas: 1
+  # Use a Deployment (not a StatefulSet with its own 100Gi PVC):
+  # logs come from the shared airflow-logs-pvc.
+  celery:
+    replicas: 1
+    persistence:
+      enabled: false
+
+# -----------------------------------------------------------------------------
+# Airflow configuration (rendered into airflow.cfg ConfigMap)
+# -----------------------------------------------------------------------------
+config:
+  core:
+    # Mandatory TOTP 2FA for web login + all token/legacy API paths
+    auth_manager: totp_auth.auth_manager.TotpFabAuthManager
+    load_examples: "False"
+    dags_are_paused_at_creation: "True"
+  fab:
+    # Chart mounts the TOTP webserver_config.py here (apiServerConfig /
+    # webserverConfig below).
+    config_file: /opt/airflow/webserver_config.py
+    enable_proxy_fix: "True"
+  dagsmith:
+    # DagSmith visual DAG editor (https://dagsmith.com)
+    deploy_enabled: "True"
+    # Optional comma-separated Airflow usernames (blank = Airflow RBAC only).
+    editors: ""
+    deployers: ""
+    admins: ""
+    git_commit: "False"
+    git_push: "False"
+    auto_migrate: "True"
+
+# Config file consumed by scheduler / dag-processor / workers / triggerer too.
+# (The api-server uses apiServer.apiServerConfig above; this keeps every
+# Airflow component consistent with the same TOTP security manager.)
+webserver:
+  webserverConfig: |
+    """Airflow webserver configuration.
+
+    Loads the custom FAB security manager that enforces Google Authenticator
+    (TOTP) verification on web login and the legacy FAB security API.
+    """
+
+    from totp_auth.security_manager import TotpSecurityManager
+
+    SECURITY_MANAGER_CLASS = TotpSecurityManager
+
+# -----------------------------------------------------------------------------
+# Secrets (created outside Git; see examples/generate-secrets.sh)
+# -----------------------------------------------------------------------------
+fernetKeySecretName: airflow-fernet-key              # key: fernet-key
+jwtSecretName: airflow-jwt-secret                    # key: jwt-secret
+apiSecretKeySecretName: airflow-api-secret-key       # key: api-secret-key
+
+data:
+  metadataSecretName: airflow-metadata-secret        # key: connection
+  resultBackendSecretName: airflow-result-backend-secret  # key: connection
+  brokerUrlSecretName: airflow-broker-url-secret     # key: connection
+
+# -----------------------------------------------------------------------------
+# Embedded PostgreSQL + Redis, backed by the static PVCs in k8s/pv-pvc.yaml
+# -----------------------------------------------------------------------------
+postgresql:
+  enabled: true
+  auth:
+    enablePostgresUser: true
+    existingSecret: airflow-postgres-secret
+    secretKeys:
+      adminPasswordKey: postgres-password
+      userPasswordKey: password
+      replicationPasswordKey: replication-password
+    database: postgres
+  primary:
+    persistence:
+      enabled: true
+      existingClaim: airflow-postgres-pvc
+
+redis:
+  enabled: true
+  passwordSecretName: airflow-redis-secret           # key: password
+  persistence:
+    enabled: true
+    existingClaim: airflow-redis-pvc
+
+# -----------------------------------------------------------------------------
+# Shared storage: static PV/PVCs defined in k8s/pv-pvc.yaml
+#   airflow-dags-pvc  (RWX, 5Gi)  -> /opt/airflow/dags  (DagSmith writes here)
+#   airflow-logs-pvc  (RWX, 10Gi) -> /opt/airflow/logs
+# -----------------------------------------------------------------------------
+dags:
+  persistence:
+    enabled: true
+    existingClaim: airflow-dags-pvc
+  gitSync:
+    enabled: false
+    recommendedProbeSetting: true
+
+logs:
+  persistence:
+    enabled: true
+    existingClaim: airflow-logs-pvc
+
+# -----------------------------------------------------------------------------
+# Bootstrap jobs. useHelmHooks=false so Argo CD (or plain Helm) applies them as
+# normal resources. They retry until PostgreSQL is ready; TTL is disabled so
+# Argo CD does not see completed Jobs disappear and recreate them on self-heal.
+# -----------------------------------------------------------------------------
+migrateDatabaseJob:
+  enabled: true
+  useHelmHooks: false
+  ttlSecondsAfterFinished: null
+
+createUserJob:
+  enabled: true
+  useHelmHooks: false
+  ttlSecondsAfterFinished: null
+  # Credentials are read from the airflow-admin-secret Secret (keys: username,
+  # password, email) via Kubernetes $(ENV) expansion instead of values.yaml.
+  # No defaultUser password is stored in this values file.
+  args:
+    - "bash"
+    - "-c"
+    - |-
+      exec airflow users create "$@"
+    - --
+    - -r
+    - Admin
+    - -u
+    - "$(AIRFLOW_ADMIN_USERNAME)"
+    - -e
+    - "$(AIRFLOW_ADMIN_EMAIL)"
+    - -f
+    - Airflow
+    - -l
+    - Admin
+    - -p
+    - "$(AIRFLOW_ADMIN_PASSWORD)"
+  env:
+    - name: AIRFLOW_ADMIN_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: airflow-admin-secret
+          key: username
+    - name: AIRFLOW_ADMIN_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: airflow-admin-secret
+          key: password
+    - name: AIRFLOW_ADMIN_EMAIL
+      valueFrom:
+        secretKeyRef:
+          name: airflow-admin-secret
+          key: email
+
+# Disable PgBouncer / statsd / flower / otel extras (not required)
+pgbouncer:
+  enabled: false
+statsd:
+  enabled: false
+flower:
+  enabled: false

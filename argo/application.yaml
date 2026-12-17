@@ -1,0 +1,45 @@
+# =============================================================================
+# Argo CD Application for Apache Airflow using the official Helm chart.
+#
+# Multi-source Application:
+#   - chart source: https://airflow.apache.org  chart "airflow" 1.22.0
+#   - values source: this Git repository (helm/override.yaml) exposed as $values
+#
+# Prerequisites (see README.md):
+#   1. Update repoURL/targetRevision below to point at your Git repository.
+#   2. Build and push the custom image built from app/Dockerfile, and adjust
+#      images.airflow.repository/tag in helm/override.yaml if you use another
+#      registry.
+#   3. Apply k8s/namespace.yaml and k8s/pv-pvc.yaml (or argo/infra-application.yaml)
+#      and wait until all PVCs are Bound.
+#   4. Create the required Secrets (examples/generate-secrets.sh).
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: airflow
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+spec:
+  project: default
+  sources:
+    - repoURL: https://airflow.apache.org
+      chart: airflow
+      targetRevision: 1.22.0
+      helm:
+        releaseName: airflow
+        valueFiles:
+          - $values/helm/override.yaml
+    - repoURL: https://github.com/mehrabix/airflow-totp-k8s.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: airflow
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,35 @@
+# =============================================================================
+# Argo CD Application for Airflow infrastructure prerequisites:
+#   k8s/namespace.yaml  -> namespace "airflow"
+#   k8s/pv-pvc.yaml     -> static PV/PVCs used by Airflow, PostgreSQL and Redis
+#
+# Update repoURL/targetRevision to point at your Git repository before applying.
+# Apply this Application BEFORE argo/application.yaml and wait until all PVCs
+# report "Bound".
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: airflow-infra
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/mehrabix/airflow-totp-k8s.git
+    targetRevision: main
+    path: k8s
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: airflow
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    # Keep PVs/PVCs if this Application is deleted.
+    preserveResourcesOnDeletion: true

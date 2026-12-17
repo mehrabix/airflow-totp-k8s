@@ -1,0 +1,11 @@
+# Local secrets and environment files - never commit real credentials
+.env
+.env.*
+!.env.example
+examples/secrets.yaml
+*.secret.yaml
+
+# Local build / editor artifacts
+__pycache__/
+*.pyc
+.DS_Store

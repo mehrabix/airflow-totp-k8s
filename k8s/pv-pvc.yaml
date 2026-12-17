@@ -1,0 +1,178 @@
+# =============================================================================
+# Static PersistentVolumes and PersistentVolumeClaims for Airflow.
+#
+# These use hostPath volumes so no dynamic provisioner / StorageClass is
+# required. They are intended for a single-node Kubernetes cluster (k3s, kind,
+# k3d, minikube, or a single VM). On a multi-node cluster, replace hostPath with
+# a shared RWX backend (NFS, CephFS, Longhorn RWX, ...) or pin every Airflow pod
+# to the node that owns /var/lib/airflow.
+#
+# Before syncing, run scripts/prepare-hostpaths.sh on the node to create:
+#   /var/lib/airflow/dags      owned by 50000:0 (Airflow, writable for DagSmith)
+#   /var/lib/airflow/logs      owned by 50000:0 (Airflow)
+#   /var/lib/airflow/postgres  owned by 1001:1001 (embedded PostgreSQL)
+#   /var/lib/airflow/redis     owned by 999:999 (embedded Redis)
+#
+# Claim names must match helm/override.yaml:
+#   airflow-dags-pvc, airflow-logs-pvc, airflow-postgres-pvc, airflow-redis-pvc
+# =============================================================================
+
+# --- DAGs (shared RWX; DagSmith deploys .py files here via the api-server) ---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: airflow-dags-pv
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  volumeMode: Filesystem
+  hostPath:
+    path: /var/lib/airflow/dags
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-dags-pvc
+  namespace: airflow
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeMode: Filesystem
+  volumeName: airflow-dags-pv
+  resources:
+    requests:
+      storage: 5Gi
+---
+# --- Logs (shared RWX across api-server, scheduler, dag-processor, workers) ---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: airflow-logs-pv
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  volumeMode: Filesystem
+  hostPath:
+    path: /var/lib/airflow/logs
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-logs-pvc
+  namespace: airflow
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeMode: Filesystem
+  volumeName: airflow-logs-pv
+  resources:
+    requests:
+      storage: 10Gi
+---
+# --- PostgreSQL metadata / result backend database ---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: airflow-postgres-pv
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  volumeMode: Filesystem
+  hostPath:
+    path: /var/lib/airflow/postgres
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-postgres-pvc
+  namespace: airflow
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ""
+  volumeMode: Filesystem
+  volumeName: airflow-postgres-pv
+  resources:
+    requests:
+      storage: 10Gi
+---
+# --- Redis Celery broker ---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: airflow-redis-pv
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  volumeMode: Filesystem
+  hostPath:
+    path: /var/lib/airflow/redis
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-redis-pvc
+  namespace: airflow
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ""
+  volumeMode: Filesystem
+  volumeName: airflow-redis-pv
+  resources:
+    requests:
+      storage: 2Gi

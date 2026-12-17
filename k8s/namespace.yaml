@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: airflow
+  labels:
+    app.kubernetes.io/part-of: airflow-totp
+  annotations:
+    # Applied before the namespaced PV/PVC resources by the infra Application.
+    argocd.argoproj.io/sync-wave: "-1"
