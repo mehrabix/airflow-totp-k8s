@@ -10,14 +10,16 @@ Deployment project for Apache Airflow **3.4.1** on Kubernetes using the official
   image (`TotpFabAuthManager` + `TotpSecurityManager`).
 - **DagSmith** visual DAG editor ([dagsmith.com](https://dagsmith.com/)) installed from PyPI as
   the pinned package `airflow-dagsmith==0.2.0`. It registers itself through the
-  `airflow.plugins` entry point and exposes `/dagsmith` inside the Airflow UI.
+  `airflow.plugins` entry point and exposes `/plugin/dagsmith` inside the Airflow UI.
 - **Static PV/PVC storage** for DAGs, logs, PostgreSQL and Redis (no dynamic provisioner required).
 - **External pre-created Kubernetes Secrets** — no credentials are stored in Git.
 - **Argo CD Applications** (separate infra and Airflow applications; the Airflow app is a
   multi-source Helm Application using `helm/override.yaml` from this repository).
-- **Argo Workflows smoke test** maintained separately in
-  [`airflow-totp-argo-workflows`](https://github.com/mehrabix/airflow-totp-argo-workflows)
-  (executor RBAC plus a two-step workflow checking pod execution and the custom Airflow image).
+- **Argo Workflows smoke tests** maintained separately in
+  [`argo-workflows-client-auth`](https://github.com/mehrabix/argo-workflows-client-auth)
+  (client-token authentication) and
+  [`argo-workflows-keycloak-totp`](https://github.com/mehrabix/argo-workflows-keycloak-totp)
+  (Keycloak SSO + mandatory TOTP, which also syncs the Argo Horizon workflows).
 - **Embedded PostgreSQL 16 and Redis 7.2**, CeleryExecutor with a standalone dag-processor,
   scheduler, triggerer and api-server.
 
@@ -51,8 +53,8 @@ airflow-totp-k8s-main/
 
 - Kubernetes cluster (single-node clusters such as k3s, kind, k3d, minikube, or a single VM work
   best with the bundled hostPath PVs — see [Storage](#storage-and-persistent-volumes)).
-- `kubectl`, Helm 3.14+ (or Helm 4), and Argo CD installed in the `argocd` namespace (for the GitOps
-  path).
+- `kubectl`, Helm 3.14+ (or Helm 4), and optionally Argo CD in the `argocd` namespace (only for
+  the GitOps path; the chart can also be deployed with plain Helm as shown below).
 - Docker for building the custom image, and permission to push to your registry.
 - `openssl` and `python3` for `examples/generate-secrets.sh`.
 
@@ -262,8 +264,14 @@ rows in `airflow_totp_enrollment` must be deleted so users can re-enroll.
 
 ## Argo Workflows
 
-The Argo Workflows smoke test and its executor RBAC are maintained in the separate
-[`argo-workflows-client-auth`](https://github.com/mehrabix/argo-workflows-client-auth) repository.
+Argo Workflows smoke tests and their executor RBAC are maintained in the separate
+[`argo-workflows-client-auth`](https://github.com/mehrabix/argo-workflows-client-auth)
+(client access-token authentication) and
+[`argo-workflows-keycloak-totp`](https://github.com/mehrabix/argo-workflows-keycloak-totp)
+(Keycloak OIDC SSO + mandatory TOTP) repositories. The same 141 Horizon workflows are
+also available there as Argo `WorkflowTemplate`s in
+[`argo-horizon-workflows`](https://github.com/mehrabix/argo-horizon-workflows),
+synced from Git by `argo-workflows-keycloak-totp`.
 
 ## Horizon workflows (git-sync)
 
