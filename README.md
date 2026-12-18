@@ -15,8 +15,9 @@ Deployment project for Apache Airflow **3.4.1** on Kubernetes using the official
 - **External pre-created Kubernetes Secrets** — no credentials are stored in Git.
 - **Argo CD Applications** (separate infra and Airflow applications; the Airflow app is a
   multi-source Helm Application using `helm/override.yaml` from this repository).
-- **Argo Workflows smoke test** (`v4.1.7`) with executor RBAC and a two-step workflow that checks
-  basic pod execution and the custom Airflow image's pinned packages.
+- **Argo Workflows smoke test** maintained separately in
+  [`airflow-totp-argo-workflows`](https://github.com/mehrabix/airflow-totp-argo-workflows)
+  (executor RBAC plus a two-step workflow checking pod execution and the custom Airflow image).
 - **Embedded PostgreSQL 16 and Redis 7.2**, CeleryExecutor with a standalone dag-processor,
   scheduler, triggerer and api-server.
 
@@ -32,9 +33,6 @@ airflow-totp-k8s-main/
 ├── argo/
 │   ├── infra-application.yaml     # Argo CD Application for k8s/ (namespace + PV/PVC)
 │   └── application.yaml           # Argo CD multi-source Helm Application for Airflow
-├── argo-workflows/
-│   ├── rbac.yaml                  # executor Role/RoleBinding for workflowtaskresults (namespace argo)
-│   └── smoke-test.yaml            # Argo Workflows DAG smoke test (hello + verify Airflow image)
 ├── examples/
 │   ├── generate-secrets.sh        # generates and applies random Kubernetes Secrets
 │   └── secrets.yaml.example       # template only — contains placeholders, no real secrets
@@ -262,55 +260,10 @@ kubectl -n airflow exec airflow-postgresql-0 -- bash -c '
 Keep `airflow-fernet-key` stable. If it changes, stored TOTP secrets cannot be decrypted and all
 rows in `airflow_totp_enrollment` must be deleted so users can re-enroll.
 
-## Argo Workflows smoke test
+## Argo Workflows
 
-Argo Workflows is the workflow engine (independent of the Argo CD GitOps Applications in `argo/`).
-The official install manifest installs the controller and server; the manifests in
-`argo-workflows/` provide executor RBAC and a minimal smoke test for the Airflow image.
-
-Install the official Argo Workflows `v4.1.7` manifest into namespace `argo` (server-side apply
-avoids the CRD annotation size limit):
-
-```bash
-kubectl create namespace argo --dry-run=client -o yaml | kubectl apply -f -
-kubectl apply --server-side --force-conflicts -f \
-  https://github.com/argoproj/argo-workflows/releases/download/v4.1.7/install.yaml
-kubectl -n argo rollout status deploy/workflow-controller --timeout=180s
-kubectl -n argo rollout status deploy/argo-server --timeout=180s
-```
-
-On a local cluster where images are preloaded instead of pulled, load
-`quay.io/argoproj/workflow-controller:v4.1.7`, `quay.io/argoproj/argocli:v4.1.7`,
-`quay.io/argoproj/argoexec:v4.1.7`, `busybox:1.36`, and the custom Airflow image into the node's
-container runtime first.
-
-The official `install.yaml` does not bind executor permissions to the `default` ServiceAccount.
-Apply the minimal executor Role/RoleBinding (the workflow does not set `serviceAccountName: argo`,
-which would otherwise be forbidden), then submit the smoke workflow:
-
-```bash
-kubectl apply -f argo-workflows/rbac.yaml
-kubectl -n argo create -f argo-workflows/smoke-test.yaml
-```
-
-The workflow runs two steps: `hello` (BusyBox container execution) and `verify-airflow-image`
-(which asserts `airflow-dagsmith==0.2.0`, `pyotp==2.12.5`, `segno==1.6.6` and the TOTP auth
-manager modules in `ghcr.io/mehrabix/airflow-totp:3.4.1-dagsmith`). Watch it and inspect logs:
-
-```bash
-kubectl -n argo get workflows
-WF=$(kubectl -n argo get workflows -o jsonpath='{.items[-1].metadata.name}')
-kubectl -n argo wait --for=jsonpath='{.status.phase}'=Succeeded workflow/"$WF" --timeout=180s
-kubectl -n argo get pods -l workflows.argoproj.io/workflow="$WF"
-kubectl -n argo logs -l workflows.argoproj.io/workflow="$WF" -c main --tail=-1
-```
-
-A successful run shows workflow phase `Succeeded`, with `hello` and `verify-airflow-image` both
-`Succeeded`. Remove the test workflow when done:
-
-```bash
-kubectl -n argo delete workflow "$WF"
-```
+The Argo Workflows smoke test and its executor RBAC are maintained in the separate
+[`airflow-totp-argo-workflows`](https://github.com/mehrabix/airflow-totp-argo-workflows) repository.
 
 ## DagSmith in Kubernetes
 
