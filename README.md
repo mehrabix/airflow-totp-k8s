@@ -28,7 +28,7 @@ airflow-totp-k8s-main/
 ├── app/
 │   ├── Dockerfile                 # apache/airflow:3.4.1 + pyotp + segno + airflow-dagsmith
 │   ├── config/webserver_config.py # FAB SECURITY_MANAGER_CLASS (TOTP)
-│   ├── dags/                      # seed directory; runtime DAGs live on the DAGs PVC
+│   ├── dags/                      # seed directory; runtime DAGs come from airflow-horizon via git-sync
 │   └── totp_auth/                 # TOTP auth manager, security manager, views, store, templates
 ├── argo/
 │   ├── infra-application.yaml     # Argo CD Application for k8s/ (namespace + PV/PVC)
@@ -263,7 +263,33 @@ rows in `airflow_totp_enrollment` must be deleted so users can re-enroll.
 ## Argo Workflows
 
 The Argo Workflows smoke test and its executor RBAC are maintained in the separate
-[`airflow-totp-argo-workflows`](https://github.com/mehrabix/airflow-totp-argo-workflows) repository.
+[`argo-workflows-client-auth`](https://github.com/mehrabix/argo-workflows-client-auth) repository.
+
+## Horizon workflows (git-sync)
+
+VMware Horizon workflows are maintained as individual Airflow 3 DAGs in the separate
+[`airflow-horizon`](https://github.com/mehrabix/airflow-horizon) repository:
+
+```
+airflow-horizon/
+├── dags/
+│   ├── horizon/horizon_<task>.py     # 141 individual workflow DAGs
+│   └── .horizon_lib/horizon_tasks.zip # shared Horizon client/task helper package
+└── README.md
+```
+
+`helm/override.yaml` enables the chart's `dags.gitSync` sidecar with:
+
+- `repo: https://github.com/mehrabix/airflow-horizon.git`
+- `branch: main`, `ref: main`, `subPath: dags`
+- `dags.persistence.existingClaim: airflow-dags-pvc` as the shared sync target
+- `images.gitSync` pointing at the Docker Hub mirror `docker.io/willdockerhub/git-sync:v3.5.0`
+
+git-sync writes the checkout under `/opt/airflow/dags/repo`, and the chart sets
+`core.dags_folder` to `/opt/airflow/dags/repo/dags` for every Airflow component. To change
+workflows, commit and push to `airflow-horizon`; git-sync picks up the new revision
+automatically. DAGs are unpaused and tagged `["horizon", "vmware"]`; configure the Airflow
+Connection `horizon_default` for tasks that call the Horizon REST API.
 
 ## DagSmith in Kubernetes
 
@@ -284,14 +310,15 @@ config:
 ```
 
 - After TOTP login, open **DagSmith** in the Airflow navigation or go to
-  `http://localhost:8080/dagsmith`.
+  `http://localhost:8080/plugin/dagsmith`.
 - DagSmith stores versioned drafts and metadata in the Airflow metadata database and migrates its
   `dagsmith_*` tables automatically on api-server startup (`auto_migrate = True`).
-- Deploying a DAG writes a validated `.py` file into `/opt/airflow/dags`, backed by
+- The live DAG bundle is the git-sync checkout at `/opt/airflow/dags/repo/dags` on
   `airflow-dags-pvc`. The official chart does not mount the DAGs volume into the api-server by
   default, so `helm/override.yaml` adds the `dags` PVC volume and mount to
   `apiServer.extraVolumes` / `apiServer.extraVolumeMounts`, plus the `fix-dags-permissions` init
-  container to keep the directory writable by UID `50000`.
+  container to keep the directory writable by UID `50000`. With git-sync enabled, commit changes
+  to `mehrabix/airflow-horizon` to make them persistent.
 - All DagSmith API routes are gated by Airflow's Auth Manager, so the same mandatory TOTP login
   protects DagSmith; the `editors`/`deployers`/`admins` lists add optional username restrictions on
   top of Airflow RBAC.

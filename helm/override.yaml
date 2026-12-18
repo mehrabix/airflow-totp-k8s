@@ -25,6 +25,12 @@ images:
     repository: ghcr.io/mehrabix/airflow-totp
     tag: "3.4.1-dagsmith"
     pullPolicy: IfNotPresent
+  # Official git-sync image mirrored on Docker Hub. registry.k8s.io is not
+  # reachable from this cluster (403), so use the Docker Hub copy of v3.5.0.
+  gitSync:
+    repository: docker.io/willdockerhub/git-sync
+    tag: "v3.5.0"
+    pullPolicy: IfNotPresent
 
 executor: CeleryExecutor
 # Match the Docker Compose setup: Celery workers + Redis broker + PostgreSQL
@@ -192,16 +198,28 @@ redis:
 
 # -----------------------------------------------------------------------------
 # Shared storage: static PV/PVCs defined in k8s/pv-pvc.yaml
-#   airflow-dags-pvc  (RWX, 5Gi)  -> /opt/airflow/dags  (DagSmith writes here)
+#   airflow-dags-pvc  (RWX, 5Gi)  -> /opt/airflow/dags  (git-sync checkout + DagSmith)
 #   airflow-logs-pvc  (RWX, 10Gi) -> /opt/airflow/logs
+#
+# DAGs come from https://github.com/mehrabix/airflow-horizon (branch main,
+# subpath dags). git-sync writes the checkout under /opt/airflow/dags/repo and
+# Airflow reads DAGs from /opt/airflow/dags/repo/dags.
 # -----------------------------------------------------------------------------
 dags:
   persistence:
     enabled: true
     existingClaim: airflow-dags-pvc
   gitSync:
-    enabled: false
+    enabled: true
     recommendedProbeSetting: true
+    repo: https://github.com/mehrabix/airflow-horizon.git
+    branch: main
+    rev: HEAD
+    ref: main
+    depth: 1
+    subPath: dags
+    uid: 50000
+    period: 10s
 
 logs:
   persistence:
